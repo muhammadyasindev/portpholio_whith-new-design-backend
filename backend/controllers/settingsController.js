@@ -19,13 +19,22 @@ const getSettings = async (req, res) => {
 
 const updateSettings = async (req, res) => {
   try {
-    const updated = store.updateSettings(req.body);
-
+    const updates = { ...req.body, updatedAt: new Date() };
+    let updated;
     if (getMongoStatus()) {
-      await Settings.findOneAndUpdate({}, req.body, { upsert: true, new: true });
+      updated = await Settings.findOneAndUpdate({}, updates, {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true
+      });
     }
 
-    res.json({ success: true, message: 'Settings updated successfully.', settings: updated });
+    const storedSettings = store.updateSettings(updates);
+    res.json({
+      success: true,
+      message: 'Settings updated successfully.',
+      settings: updated || storedSettings
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

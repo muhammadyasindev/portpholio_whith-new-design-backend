@@ -20,13 +20,22 @@ const getProfile = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const updated = store.updateProfile(req.body);
-
+    const updates = { ...req.body, updatedAt: new Date() };
+    let updated;
     if (getMongoStatus()) {
-      await Profile.findOneAndUpdate({}, req.body, { upsert: true, new: true });
+      updated = await Profile.findOneAndUpdate({}, updates, {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true
+      });
     }
 
-    res.json({ success: true, message: 'Profile updated successfully.', profile: updated });
+    const storedProfile = store.updateProfile(updates);
+    res.json({
+      success: true,
+      message: 'Profile updated successfully.',
+      profile: updated || storedProfile
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

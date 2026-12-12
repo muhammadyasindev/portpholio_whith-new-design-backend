@@ -121,6 +121,7 @@ const createProject = async (req, res) => {
         result = await Project.create(projectData);
       } catch (err) {
         console.warn('[Project] MongoDB creation error:', err.message);
+        if (process.env.NODE_ENV === 'production') throw err;
       }
     }
 
@@ -146,7 +147,8 @@ const updateProject = async (req, res) => {
 
     let updatedProject = null;
 
-    if (getMongoStatus()) {
+    const mongoConnected = getMongoStatus();
+    if (mongoConnected) {
       try {
         if (mongoose.Types.ObjectId.isValid(id)) {
           updatedProject = await Project.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
@@ -155,11 +157,14 @@ const updateProject = async (req, res) => {
         }
       } catch (mongoErr) {
         console.warn('[Project Update] Atlas error:', mongoErr.message);
+        if (process.env.NODE_ENV === 'production') throw mongoErr;
       }
     }
 
-    const storeUpdated = store.updateProject(id, updates);
-    if (!updatedProject && storeUpdated) {
+    const storeUpdated = !mongoConnected || updatedProject || process.env.NODE_ENV !== 'production'
+      ? store.updateProject(id, updates)
+      : null;
+    if (!updatedProject && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
       updatedProject = storeUpdated;
     }
 

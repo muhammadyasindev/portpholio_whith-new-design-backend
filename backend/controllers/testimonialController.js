@@ -42,6 +42,7 @@ const createTestimonial = async (req, res) => {
         result = await Testimonial.create(testData);
       } catch (err) {
         console.warn('[Testimonial] MongoDB creation error:', err.message);
+        if (process.env.NODE_ENV === 'production') throw err;
       }
     }
 
@@ -59,18 +60,22 @@ const updateTestimonial = async (req, res) => {
     const { id } = req.params;
     let updatedTest = null;
 
-    if (getMongoStatus()) {
+    const mongoConnected = getMongoStatus();
+    if (mongoConnected) {
       try {
         if (mongoose.Types.ObjectId.isValid(id)) {
           updatedTest = await Testimonial.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
         }
       } catch (mongoErr) {
         console.warn('[Testimonial Update] Atlas error:', mongoErr.message);
+        if (process.env.NODE_ENV === 'production') throw mongoErr;
       }
     }
 
-    const storeUpdated = store.updateTestimonial(id, req.body);
-    if (!updatedTest && storeUpdated) {
+    const storeUpdated = !mongoConnected || updatedTest || process.env.NODE_ENV !== 'production'
+      ? store.updateTestimonial(id, req.body)
+      : null;
+    if (!updatedTest && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
       updatedTest = storeUpdated;
     }
 

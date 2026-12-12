@@ -10,6 +10,7 @@ const Settings = require('../models/Settings');
 
 const getFullPortfolio = async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     if (getMongoStatus()) {
       try {
         const [profile, skills, services, projects, experiences, testimonials, settings] = await Promise.all([
@@ -22,7 +23,7 @@ const getFullPortfolio = async (req, res) => {
           Settings.findOne()
         ]);
 
-        if (profile && projects && projects.length > 0) {
+        if (profile) {
           return res.json({
             success: true,
             data: {
@@ -38,7 +39,20 @@ const getFullPortfolio = async (req, res) => {
           });
         }
       } catch (mongoErr) {
-        console.warn('[Portfolio] MongoDB query warning, falling back to persistent store:', mongoErr.message);
+        console.warn('[Portfolio] MongoDB query failed:', mongoErr.message);
+        if (process.env.NODE_ENV === 'production') {
+          return res.status(503).json({
+            success: false,
+            message: 'Portfolio data is temporarily unavailable.'
+          });
+        }
+      }
+
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(503).json({
+          success: false,
+          message: 'Portfolio profile is not available in the database.'
+        });
       }
     }
 

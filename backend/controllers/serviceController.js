@@ -20,7 +20,7 @@ const getServices = async (req, res) => {
 
 const createService = async (req, res) => {
   try {
-    const { title, icon, shortDescription, description, deliverables } = req.body;
+    const { title, icon, image, shortDescription, description, deliverables } = req.body;
     if (!title || !description) {
       return res.status(400).json({ success: false, message: 'Title and Description are required.' });
     }
@@ -30,6 +30,7 @@ const createService = async (req, res) => {
       title,
       slug,
       icon: icon || 'Monitor',
+      image: image || '',
       shortDescription: shortDescription || description.slice(0, 100),
       description,
       deliverables: Array.isArray(deliverables) ? deliverables : []
@@ -41,6 +42,7 @@ const createService = async (req, res) => {
         result = await Service.create(servicePayload);
       } catch (err) {
         console.warn('[Service] MongoDB creation error:', err.message);
+        if (process.env.NODE_ENV === 'production') throw err;
       }
     }
 
@@ -58,7 +60,8 @@ const updateService = async (req, res) => {
     const { id } = req.params;
     let updatedService = null;
 
-    if (getMongoStatus()) {
+    const mongoConnected = getMongoStatus();
+    if (mongoConnected) {
       try {
         if (mongoose.Types.ObjectId.isValid(id)) {
           updatedService = await Service.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
@@ -67,11 +70,14 @@ const updateService = async (req, res) => {
         }
       } catch (mongoErr) {
         console.warn('[Service Update] Atlas error:', mongoErr.message);
+        if (process.env.NODE_ENV === 'production') throw mongoErr;
       }
     }
 
-    const storeUpdated = store.updateService(id, req.body);
-    if (!updatedService && storeUpdated) {
+    const storeUpdated = !mongoConnected || updatedService || process.env.NODE_ENV !== 'production'
+      ? store.updateService(id, req.body)
+      : null;
+    if (!updatedService && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
       updatedService = storeUpdated;
     }
 
