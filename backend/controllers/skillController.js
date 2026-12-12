@@ -7,9 +7,7 @@ const getSkills = async (req, res) => {
   try {
     if (getMongoStatus()) {
       const skills = await Skill.find();
-      if (skills && skills.length > 0) {
-        return res.json({ success: true, count: skills.length, skills });
-      }
+      return res.json({ success: true, count: skills.length, skills });
     }
     const skills = store.getSkills();
     res.json({ success: true, count: skills.length, skills });
@@ -34,18 +32,12 @@ const createSkill = async (req, res) => {
       isFeatured: !!isFeatured
     };
 
-    let result = null;
-
+    let result;
     if (getMongoStatus()) {
-      try {
-        result = await Skill.create(skillPayload);
-      } catch (err) {
-        console.warn('[Skill] MongoDB creation error:', err.message);
-      }
+      result = await Skill.create(skillPayload);
+    } else {
+      result = store.createSkill(skillPayload);
     }
-
-    const createdStore = store.createSkill(result ? { ...skillPayload, _id: result._id.toString() } : skillPayload);
-    if (!result) result = createdStore;
 
     res.status(201).json({ success: true, message: 'Skill created successfully.', skill: result });
   } catch (error) {
@@ -56,23 +48,13 @@ const createSkill = async (req, res) => {
 const updateSkill = async (req, res) => {
   try {
     const { id } = req.params;
-    let updatedSkill = null;
-
+    let updatedSkill;
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedSkill = await Skill.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
-        } else {
-          updatedSkill = await Skill.findOneAndUpdate({ name: req.body.name }, req.body, { new: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Skill Update] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        updatedSkill = await Skill.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
       }
-    }
-
-    const storeUpdated = store.updateSkill(id, req.body);
-    if (!updatedSkill && storeUpdated) {
-      updatedSkill = storeUpdated;
+    } else {
+      updatedSkill = store.updateSkill(id, req.body);
     }
 
     if (!updatedSkill) {
@@ -89,20 +71,13 @@ const deleteSkill = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await Skill.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Skill Delete] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        deleted = Boolean(await Skill.findByIdAndDelete(id));
       }
+    } else {
+      deleted = store.deleteSkill(id);
     }
-
-    const storeDeleted = store.deleteSkill(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Skill not found.' });

@@ -1,49 +1,34 @@
 const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
-const store = require('../storage/dataStore');
 const { getMongoStatus } = require('../config/db');
 const User = require('../models/User');
+const { authCookieName } = require('../controllers/authController');
 
 const protect = async (req, res, next) => {
-  let token;
-
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    try {
-      token = req.headers.authorization.split(' ')[1];
-      const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET || 'super_secret_jwt_portfolio_key_998877665544332211'
-      );
-
-      if (getMongoStatus()) {
-        let user = null;
-        if (decoded.id && mongoose.Types.ObjectId.isValid(decoded.id)) {
-          user = await User.findById(decoded.id).select('-password');
-        }
-        if (!user && decoded.email) {
-          user = await User.findOne({ email: decoded.email.toLowerCase() }).select('-password');
-        }
-        if (user) {
-          req.user = user;
-          return next();
-        }
-      }
-
-      const user = store.getUserByEmail(decoded.email) || store.getUser();
-      if (user) {
-        req.user = { _id: user._id || 'usr_admin_default_01', email: user.email || decoded.email, name: user.name || 'Muhammad Yasin', role: user.role || 'admin' };
-        return next();
-      }
-
-      return res.status(401).json({ success: false, message: 'User not found or authorization revoked.' });
-    } catch (error) {
-      console.error('[AuthMiddleware] Token error:', error.message);
-      return res.status(401).json({ success: false, message: 'Not authorized, invalid token.' });
-    }
-  }
+  const cookies = (req.headers.cookie || '').split(';');
+  const authCookie = cookies.find((cookie) => cookie.trim().startsWith(`${authCookieName}=`));
+  const token = authCookie ? authCookie.trim().slice(authCookieName.length + 1) : null;
 
   if (!token) {
-    return res.status(401).json({ success: false, message: 'Not authorized, no token provided.' });
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  if (!getMongoStatus()) {
+    return res.status(503).json({ success: false, message: 'Administrator authentication is temporarily unavailable.' });
+  }
+  if (!process.env.JWT_SECRET) {
+    return res.status(503).json({ success: false, message: 'Administrator authentication is not configured.' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.sub).select('-password');
+    if (!user || user.role !== 'admin' || (user.authVersion || 0) !== (decoded.authVersion || 0)) {
+      return res.status(401).json({ success: false, message: 'Session is invalid or has expired.' });
+    }
+
+    req.user = user;
+    return next();
+  } catch (error) {
+    return res.status(401).json({ success: false, message: 'Session is invalid or has expired.' });
   }
 };
 

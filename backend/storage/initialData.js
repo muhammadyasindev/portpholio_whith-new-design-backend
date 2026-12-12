@@ -1,16 +1,4 @@
-const bcrypt = require('bcryptjs');
-
-const defaultPasswordHash = bcrypt.hashSync('adminpassword123', 10);
-
 const initialData = {
-  user: {
-    _id: 'usr_admin_default_01',
-    name: 'Admin Developer',
-    email: 'admin@portfolio.com',
-    password: defaultPasswordHash,
-    role: 'admin',
-    createdAt: new Date().toISOString()
-  },
   profile: {
     _id: 'prof_01',
     name: 'Muhammad Yasin',

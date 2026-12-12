@@ -7,9 +7,7 @@ const getTestimonials = async (req, res) => {
   try {
     if (getMongoStatus()) {
       const testimonials = await Testimonial.find().sort({ order: 1 });
-      if (testimonials && testimonials.length > 0) {
-        return res.json({ success: true, count: testimonials.length, testimonials });
-      }
+      return res.json({ success: true, count: testimonials.length, testimonials });
     }
     const testimonials = store.getTestimonials();
     res.json({ success: true, count: testimonials.length, testimonials });
@@ -20,34 +18,30 @@ const getTestimonials = async (req, res) => {
 
 const createTestimonial = async (req, res) => {
   try {
-    const { clientName, role, company, feedback, avatar, rating, project } = req.body;
+    const name = req.body.name || req.body.clientName;
+    const designation = req.body.designation || req.body.role;
+    const content = req.body.content || req.body.feedback;
 
-    if (!clientName || !feedback) {
-      return res.status(400).json({ success: false, message: 'Client Name and Feedback are required.' });
+    if (!name || !content) {
+      return res.status(400).json({ success: false, message: 'Name and testimonial content are required.' });
     }
 
     const testData = {
-      clientName,
-      role: role || 'Client',
-      company: company || '',
-      feedback,
-      avatar: avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-      rating: Number(rating) || 5,
-      project: project || ''
+      name,
+      designation: designation || 'Client',
+      company: req.body.company || '',
+      content,
+      avatar: req.body.avatar || '',
+      rating: Number(req.body.rating) || 5,
+      project: req.body.project || ''
     };
 
-    let result = null;
+    let result;
     if (getMongoStatus()) {
-      try {
-        result = await Testimonial.create(testData);
-      } catch (err) {
-        console.warn('[Testimonial] MongoDB creation error:', err.message);
-        if (process.env.NODE_ENV === 'production') throw err;
-      }
+      result = await Testimonial.create(testData);
+    } else {
+      result = store.createTestimonial(testData);
     }
-
-    const createdStore = store.createTestimonial(result ? { ...testData, _id: result._id.toString() } : testData);
-    if (!result) result = createdStore;
 
     res.status(201).json({ success: true, message: 'Testimonial created.', testimonial: result });
   } catch (error) {
@@ -58,25 +52,23 @@ const createTestimonial = async (req, res) => {
 const updateTestimonial = async (req, res) => {
   try {
     const { id } = req.params;
-    let updatedTest = null;
+    const updates = {
+      ...req.body,
+      ...(req.body.clientName ? { name: req.body.clientName } : {}),
+      ...(req.body.role ? { designation: req.body.role } : {}),
+      ...(req.body.feedback ? { content: req.body.feedback } : {})
+    };
+    delete updates.clientName;
+    delete updates.role;
+    delete updates.feedback;
 
-    const mongoConnected = getMongoStatus();
-    if (mongoConnected) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedTest = await Testimonial.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Testimonial Update] Atlas error:', mongoErr.message);
-        if (process.env.NODE_ENV === 'production') throw mongoErr;
+    let updatedTest;
+    if (getMongoStatus()) {
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        updatedTest = await Testimonial.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
       }
-    }
-
-    const storeUpdated = !mongoConnected || updatedTest || process.env.NODE_ENV !== 'production'
-      ? store.updateTestimonial(id, req.body)
-      : null;
-    if (!updatedTest && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
-      updatedTest = storeUpdated;
+    } else {
+      updatedTest = store.updateTestimonial(id, updates);
     }
 
     if (!updatedTest) {
@@ -93,20 +85,13 @@ const deleteTestimonial = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await Testimonial.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Testimonial Delete] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        deleted = Boolean(await Testimonial.findByIdAndDelete(id));
       }
+    } else {
+      deleted = store.deleteTestimonial(id);
     }
-
-    const storeDeleted = store.deleteTestimonial(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Testimonial not found.' });

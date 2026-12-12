@@ -5,43 +5,129 @@ const Project = require('../models/Project');
 const Skill = require('../models/Skill');
 const Service = require('../models/Service');
 const Experience = require('../models/Experience');
+const Testimonial = require('../models/Testimonial');
 const Settings = require('../models/Settings');
 const store = require('../storage/dataStore');
 
+const defaultAbout = {
+  title: 'About Me',
+  subtitle: 'Engineering high-performance software with design-level craftsmanship and architectural rigor.',
+  pillars: [
+    {
+      tag: '01 / ARCHITECTURE',
+      title: 'Scalable Systems',
+      desc: 'Modular, maintainable codebases with clean architectural patterns, robust REST/GraphQL APIs, and enterprise-grade reliability.'
+    },
+    {
+      tag: '02 / USER EXPERIENCE',
+      title: 'Design-Driven Polish',
+      desc: 'Obsession with subtle typography hierarchy, 60fps micro-interactions, and intuitive interfaces that make complex software feel effortless.'
+    },
+    {
+      tag: '03 / PRODUCTION GRADE',
+      title: 'Full Lifecycle Ownership',
+      desc: 'End-to-end delivery from database schema modeling to cloud deployment, containerization, and continuous performance monitoring.'
+    }
+  ]
+};
+
+const initialAbout = () => {
+  const savedAbout = store.getAbout() || {};
+  const profile = store.getProfile() || {};
+  const stats = [
+    { label: 'Projects Completed', value: profile.completedProjects ? `${profile.completedProjects}+` : '', counter: profile.completedProjects || 0, desc: 'Web, Mobile & SaaS' },
+    { label: 'Years Experience', value: profile.yearsOfExperience ? `${String(profile.yearsOfExperience).padStart(2, '0')}+` : '', counter: profile.yearsOfExperience || 0, desc: 'Production Engineering' },
+    { label: 'Technologies Mastered', value: profile.technologiesCount ? `${profile.technologiesCount}+` : '', counter: profile.technologiesCount || 0, desc: 'Modern Architecture' },
+    { label: 'Client Satisfaction', value: profile.clientSatisfaction ? `${profile.clientSatisfaction}%` : '', counter: profile.clientSatisfaction || 0, desc: 'Across Global Clients' }
+  ];
+  return {
+    ...defaultAbout,
+    ...savedAbout,
+    stats: savedAbout.stats || stats,
+    pillars: savedAbout.pillars || defaultAbout.pillars
+  };
+};
+
 const seedDatabaseIfEmpty = async () => {
   try {
-    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@portfolio.com').trim().toLowerCase();
-    const adminPassword = process.env.ADMIN_PASSWORD || 'adminpassword123';
+    const configuredUsername = process.env.ADMIN_USERNAME?.trim().toLowerCase();
+    const configuredPassword = process.env.ADMIN_PASSWORD;
+    let existingUser = await User.findOne({ role: 'admin' });
 
-    let existingUser = await User.findOne({ email: adminEmail });
-    if (!existingUser) {
-      console.log(`[Seed] Creating initial admin user for ${adminEmail}...`);
+    if (existingUser) {
+      if (!existingUser.username) {
+        if (!configuredUsername || !/^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
+          throw new Error('ADMIN_USERNAME is required to migrate the existing administrator account.');
+        }
+        const usernameInUse = await User.exists({ username: configuredUsername, _id: { $ne: existingUser._id } });
+        if (usernameInUse) {
+          throw new Error('ADMIN_USERNAME is already assigned to another account.');
+        }
+        existingUser.username = configuredUsername;
+        await existingUser.save({ validateModifiedOnly: true });
+      }
+      console.log('[Seed] Existing administrator account retained.');
+    } else {
+      if (!configuredUsername || !/^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
+        throw new Error('A valid ADMIN_USERNAME is required to create the initial administrator.');
+      }
+      if (
+        !configuredPassword ||
+        configuredPassword.length < 12 ||
+        !/[a-z]/.test(configuredPassword) ||
+        !/[A-Z]/.test(configuredPassword) ||
+        !/[^A-Za-z0-9]/.test(configuredPassword)
+      ) {
+        throw new Error('ADMIN_PASSWORD must be at least 12 characters with uppercase, lowercase, and a symbol.');
+      }
       existingUser = await User.create({
-        name: 'Admin Developer',
-        email: adminEmail,
-        password: adminPassword,
+        name: configuredUsername,
+        username: configuredUsername,
+        password: configuredPassword,
         role: 'admin'
       });
-      console.log('[Seed] Admin user created in MongoDB Atlas successfully.');
-    } else {
-      console.log(`[Seed] Admin user exists in MongoDB Atlas (${existingUser.email}).`);
-      const passwordMatches = await existingUser.matchPassword(adminPassword);
-      if (!passwordMatches) {
-        console.log('[Seed] Syncing admin password with current environment configuration in MongoDB Atlas...');
-        existingUser.password = adminPassword;
-        await existingUser.save();
-        console.log('[Seed] Admin password updated successfully in MongoDB Atlas.');
-      }
+      console.log('[Seed] Initial administrator account created.');
     }
 
     const profileCount = await Profile.countDocuments();
-    if (profileCount === 0) {
-      const storedProfile = store.getProfile();
+    const storedProfile = store.getProfile();
+    if (profileCount === 0 && storedProfile) {
       console.log('[Seed] Seeding profile data into MongoDB Atlas...');
       const cleanProfile = { ...storedProfile };
       delete cleanProfile._id;
+      cleanProfile.about = initialAbout();
       await Profile.create(cleanProfile);
       console.log('[Seed] Profile seeded successfully.');
+    } else if (profileCount > 0) {
+      const savedAbout = initialAbout();
+      await Profile.updateOne(
+        { $or: [{ about: { $exists: false } }, { about: null }] },
+        { $set: { about: savedAbout } }
+      );
+      await Profile.updateMany(
+        { 'about.title': { $exists: false } },
+        { $set: { 'about.title': savedAbout.title } }
+      );
+      await Profile.updateMany(
+        { 'about.subtitle': { $exists: false } },
+        { $set: { 'about.subtitle': savedAbout.subtitle } }
+      );
+      await Profile.updateMany(
+        { 'about.stats': { $exists: false } },
+        { $set: { 'about.stats': savedAbout.stats } }
+      );
+      await Profile.updateMany(
+        { 'about.pillars': { $exists: false } },
+        { $set: { 'about.pillars': savedAbout.pillars } }
+      );
+      for (const field of ['headline', 'bioParagraph1', 'bioParagraph2', 'developmentPhilosophy', 'journeyStory']) {
+        if (savedAbout[field] !== undefined) {
+          await Profile.updateMany(
+            { [`about.${field}`]: { $exists: false } },
+            { $set: { [`about.${field}`]: savedAbout[field] } }
+          );
+        }
+      }
     }
 
     const projectCount = await Project.countDocuments();
@@ -104,6 +190,26 @@ const seedDatabaseIfEmpty = async () => {
       }
     }
 
+    const testimonialCount = await Testimonial.countDocuments();
+    if (testimonialCount === 0) {
+      const storedTestimonials = store.getTestimonials();
+      if (storedTestimonials && storedTestimonials.length > 0) {
+        const cleanTestimonials = storedTestimonials.map((testimonial) => {
+          const item = { ...testimonial };
+          delete item._id;
+          item.name = item.name || item.clientName;
+          item.designation = item.designation || item.role || 'Client';
+          item.content = item.content || item.feedback || '';
+          delete item.clientName;
+          delete item.role;
+          delete item.feedback;
+          return item;
+        });
+        await Testimonial.insertMany(cleanTestimonials);
+        console.log(`[Seed] Migrated ${cleanTestimonials.length} testimonials into MongoDB.`);
+      }
+    }
+
     const settingsCount = await Settings.countDocuments();
     if (settingsCount === 0) {
       const storedSettings = store.getSettings();
@@ -117,8 +223,8 @@ const seedDatabaseIfEmpty = async () => {
     console.log('[Seed] MongoDB Atlas database verification & synchronization complete.');
     return true;
   } catch (err) {
-    console.error('[Seed Error] Failed to seed database:', err.message);
-    return false;
+    console.error('[Seed Error] Database initialization failed:', err.message);
+    throw err;
   }
 };
 

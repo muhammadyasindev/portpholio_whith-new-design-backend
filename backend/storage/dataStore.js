@@ -3,6 +3,17 @@ const path = require('path');
 const initialData = require('./initialData');
 
 const DATA_FILE = path.join(__dirname, 'data.json');
+const emptyData = {
+  profile: null,
+  about: {},
+  skills: [],
+  services: [],
+  projects: [],
+  experiences: [],
+  testimonials: [],
+  messages: [],
+  settings: {}
+};
 
 class DataStore {
   constructor() {
@@ -13,18 +24,26 @@ class DataStore {
   init() {
     try {
       if (!fs.existsSync(DATA_FILE)) {
-        this.data = JSON.parse(JSON.stringify(initialData));
-        this.save();
-        console.log('[DataStore] Initialized fresh persistent data store from template.');
+        this.data = process.env.NODE_ENV === 'production'
+          ? JSON.parse(JSON.stringify(emptyData))
+          : JSON.parse(JSON.stringify(initialData));
+        if (process.env.NODE_ENV !== 'production') this.save();
+        console.log('[DataStore] Initialized local development content store.');
       } else {
         const raw = fs.readFileSync(DATA_FILE, 'utf-8');
         this.data = JSON.parse(raw);
         console.log('[DataStore] Loaded existing data store successfully.');
       }
+      if (this.data.user) {
+        delete this.data.user;
+        if (process.env.NODE_ENV !== 'production') this.save();
+      }
     } catch (err) {
-      console.error('[DataStore] Error reading file, resetting to initial data:', err);
-      this.data = JSON.parse(JSON.stringify(initialData));
-      this.save();
+      console.error('[DataStore] Error reading local content store:', err.message);
+      this.data = process.env.NODE_ENV === 'production'
+        ? JSON.parse(JSON.stringify(emptyData))
+        : JSON.parse(JSON.stringify(initialData));
+      if (process.env.NODE_ENV !== 'production') this.save();
     }
   }
 
@@ -239,20 +258,6 @@ class DataStore {
     this.data.settings = { ...this.data.settings, ...updates, updatedAt: new Date().toISOString() };
     this.save();
     return this.data.settings;
-  }
-
-  getUserByEmail(email) {
-    if (!email) return null;
-    if (this.data.user && this.data.user.email && this.data.user.email.toLowerCase() === email.toLowerCase()) {
-      return this.data.user;
-    }
-    return null;
-  }
-  updateUser(idOrUpdates, maybeUpdates) {
-    const updates = maybeUpdates || idOrUpdates || {};
-    this.data.user = { ...this.data.user, ...updates, updatedAt: new Date().toISOString() };
-    this.save();
-    return this.data.user;
   }
 
   getFullPortfolio() {

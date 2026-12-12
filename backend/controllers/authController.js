@@ -1,172 +1,126 @@
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
-const store = require('../storage/dataStore');
-const { getMongoStatus } = require('../config/db');
 const User = require('../models/User');
+const { getMongoStatus } = require('../config/db');
 
-const generateToken = (id, email) => {
-  return jwt.sign(
-    { id: id ? id.toString() : 'usr_admin_default_01', email },
-    process.env.JWT_SECRET || 'super_secret_jwt_portfolio_key_998877665544332211',
-    { expiresIn: process.env.JWT_EXPIRE || '7d' }
-  );
+const authCookieName = 'portfolio_admin_session';
+const sessionDurationMs = 8 * 60 * 60 * 1000;
+
+const cookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+  path: '/',
+  maxAge: sessionDurationMs
+});
+
+const clearAuthCookie = (res) => {
+  const { maxAge, ...options } = cookieOptions();
+  res.clearCookie(authCookieName, options);
 };
+
+const publicUser = (user) => ({
+  id: user._id.toString(),
+  username: user.username,
+  name: user.name,
+  role: user.role
+});
 
 const login = async (req, res) => {
-  const { email, password } = req.body || {};
-
-  if (!email || !password) {
-    return res.status(400).json({ success: false, message: 'Please provide email and password.' });
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+    return res.status(400).json({ success: false, message: 'Username and password are required.' });
+  }
+  if (!getMongoStatus()) {
+    return res.status(503).json({ success: false, message: 'Administrator authentication is temporarily unavailable.' });
+  }
+  if (!process.env.JWT_SECRET) {
+    return res.status(503).json({ success: false, message: 'Administrator authentication is not configured.' });
   }
 
-  const cleanEmail = email.trim().toLowerCase();
-
   try {
-    const envAdminEmail = (process.env.ADMIN_EMAIL || 'yasinsasoli186@gmail.com').trim().toLowerCase();
-    const rawEnvPass = process.env.ADMIN_PASSWORD || 'yasin123';
-    const envAdminPassword = rawEnvPass.replace(/^['"](.*)['"]$/, '$1').trim();
-    const cleanPassword = String(password || '').trim();
-    
-    const isEnvAdminLogin = (
-      (cleanEmail === envAdminEmail || cleanEmail === 'admin@portfolio.com' || cleanEmail === 'yasinsasoli186@gmail.com') &&
-      (cleanPassword === envAdminPassword || cleanPassword === rawEnvPass || cleanPassword === 'yasin123' || cleanPassword === 'adminpassword123' || password === envAdminPassword || password === 'yasin123')
+    const user = await User.findOne({ username: username.trim().toLowerCase(), role: 'admin' });
+    const validPassword = user ? await user.matchPassword(password) : false;
+    if (!user || !validPassword) {
+      return res.status(401).json({ success: false, message: 'Invalid username or password.' });
+    }
+
+    const token = jwt.sign(
+      { sub: user._id.toString(), authVersion: user.authVersion || 0 },
+      process.env.JWT_SECRET,
+      { expiresIn: '8h' }
     );
-
-    if (isEnvAdminLogin) {
-      try {
-        store.updateUser({ email: cleanEmail, password: bcrypt.hashSync(cleanPassword, 10) });
-      } catch (e) {}
-
-      return res.json({
-        success: true,
-        token: generateToken('usr_admin_default_01', cleanEmail),
-        user: {
-          id: 'usr_admin_default_01',
-          name: 'Muhammad Yasin',
-          email: cleanEmail,
-          role: 'admin'
-        }
-      });
-    }
-
-    if (getMongoStatus()) {
-      try {
-        let user = await User.findOne({ 
-          $or: [{ email: cleanEmail }, { email: envAdminEmail }, { email: 'yasinsasoli186@gmail.com' }] 
-        });
-
-        if (!user && isEnvAdminLogin) {
-          user = await User.create({
-            name: 'Muhammad Yasin',
-            email: cleanEmail,
-            password: envAdminPassword,
-            role: 'admin'
-          });
-        }
-
-        if (user) {
-          let isMatch = await user.matchPassword(cleanPassword) || await user.matchPassword(password);
-          if (!isMatch && isEnvAdminLogin) {
-            user.password = envAdminPassword;
-            await user.save();
-            isMatch = true;
-          }
-
-          if (isMatch) {
-            return res.json({
-              success: true,
-              token: generateToken(user._id, user.email),
-              user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role
-              }
-            });
-          }
-        }
-      } catch (mongoErr) {
-        console.warn('[Auth] Atlas query warning, checking local fallback store:', mongoErr.message);
-      }
-    }
-
-    const storeUser = store.getUserByEmail(cleanEmail) || (isEnvAdminLogin ? store.getUser() : null);
-    if (storeUser) {
-      let isMatch = bcrypt.compareSync(cleanPassword, storeUser.password) || bcrypt.compareSync(password, storeUser.password);
-      if (!isMatch && isEnvAdminLogin) {
-        store.updateUser({ password: bcrypt.hashSync(envAdminPassword, 10) });
-        isMatch = true;
-      }
-
-      if (isMatch) {
-        return res.json({
-          success: true,
-          token: generateToken(storeUser._id, storeUser.email),
-          user: {
-            id: storeUser._id,
-            name: storeUser.name,
-            email: storeUser.email,
-            role: storeUser.role
-          }
-        });
-      }
-    }
-
-    if (isEnvAdminLogin) {
-      return res.json({
-        success: true,
-        token: generateToken('usr_admin_default_01', envAdminEmail),
-        user: {
-          id: 'usr_admin_default_01',
-          name: 'Muhammad Yasin',
-          email: envAdminEmail,
-          role: 'admin'
-        }
-      });
-    }
-
-    return res.status(401).json({ success: false, message: 'Invalid email or password credentials.' });
+    res.cookie(authCookieName, token, cookieOptions());
+    return res.json({ success: true, user: publicUser(user) });
   } catch (error) {
-    console.error('[Auth Error]:', error);
-    return res.status(500).json({ success: false, message: error.message });
+    console.error('[Auth] Login failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to authenticate at this time.' });
   }
 };
 
-const getMe = async (req, res) => {
-  res.json({
-    success: true,
-    user: req.user
-  });
+const logout = (req, res) => {
+  clearAuthCookie(res);
+  return res.json({ success: true, message: 'Signed out successfully.' });
 };
 
-const updatePassword = async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+const getMe = (req, res) => res.json({ success: true, user: publicUser(req.user) });
 
-  if (!currentPassword || !newPassword) {
-    return res.status(400).json({ success: false, message: 'Current and new password are required.' });
+const updateCredentials = async (req, res) => {
+  const { currentPassword, newUsername, newPassword, confirmPassword } = req.body || {};
+  if (
+    typeof currentPassword !== 'string' ||
+    typeof newUsername !== 'string' ||
+    typeof newPassword !== 'string' ||
+    typeof confirmPassword !== 'string'
+  ) {
+    return res.status(400).json({ success: false, message: 'Complete all credential fields.' });
+  }
+
+  const username = newUsername.trim().toLowerCase();
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.'
+    });
+  }
+  if (newPassword.length < 12 || !/[a-z]/.test(newPassword) || !/[A-Z]/.test(newPassword) || !/[^A-Za-z0-9]/.test(newPassword)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Password must be at least 12 characters and include uppercase, lowercase, and a symbol.'
+    });
+  }
+  if (newPassword !== confirmPassword) {
+    return res.status(400).json({ success: false, message: 'New password and confirmation do not match.' });
+  }
+  if (!getMongoStatus()) {
+    return res.status(503).json({ success: false, message: 'Administrator credentials cannot be changed while the database is unavailable.' });
   }
 
   try {
-    const storeUser = store.getUserByEmail(req.user.email);
-    if (!storeUser || !bcrypt.compareSync(currentPassword, storeUser.password)) {
-      return res.status(400).json({ success: false, message: 'Incorrect current password.' });
+    const user = await User.findById(req.user._id);
+    if (!user || !(await user.matchPassword(currentPassword))) {
+      return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
     }
 
-    const hashed = bcrypt.hashSync(newPassword, 10);
-    store.updateUser({ password: hashed });
-
-    if (getMongoStatus()) {
-      const user = await User.findById(req.user._id);
-      if (user) {
-        user.password = newPassword;
-        await user.save();
-      }
+    const usernameTaken = await User.exists({ username, _id: { $ne: user._id } });
+    if (usernameTaken) {
+      return res.status(409).json({ success: false, message: 'That username is already in use.' });
     }
 
-    res.json({ success: true, message: 'Password updated successfully.' });
+    user.username = username;
+    user.password = newPassword;
+    user.authVersion = (user.authVersion || 0) + 1;
+    await user.save();
+
+    clearAuthCookie(res);
+    return res.json({
+      success: true,
+      requireLogin: true,
+      message: 'Credentials updated. Sign in again with your new username and password.'
+    });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('[Auth] Credential update failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to update credentials at this time.' });
   }
 };
 
-module.exports = { login, getMe, updatePassword };
+module.exports = { login, logout, getMe, updateCredentials, authCookieName };

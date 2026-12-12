@@ -12,9 +12,7 @@ const getExperiences = async (req, res) => {
       if (type) query.type = type;
 
       const experiences = await Experience.find(query).sort({ order: 1, createdAt: -1 });
-      if (experiences && experiences.length > 0) {
-        return res.json({ success: true, count: experiences.length, experiences });
-      }
+      return res.json({ success: true, count: experiences.length, experiences });
     }
 
     let experiences = store.getExperiences();
@@ -52,17 +50,12 @@ const createExperience = async (req, res) => {
       skillsUsed: skillsArray
     };
 
-    let result = null;
+    let result;
     if (getMongoStatus()) {
-      try {
-        result = await Experience.create(expData);
-      } catch (err) {
-        console.warn('[Experience] MongoDB creation error:', err.message);
-      }
+      result = await Experience.create(expData);
+    } else {
+      result = store.createExperience(expData);
     }
-
-    const createdStore = store.createExperience(result ? { ...expData, _id: result._id.toString() } : expData);
-    if (!result) result = createdStore;
 
     res.status(201).json({ success: true, message: 'Experience record created.', experience: result });
   } catch (error) {
@@ -78,21 +71,13 @@ const updateExperience = async (req, res) => {
       updates.skillsUsed = updates.skillsUsed.split(',').map(s => s.trim()).filter(Boolean);
     }
 
-    let updatedExp = null;
-
+    let updatedExp;
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedExp = await Experience.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Experience Update] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        updatedExp = await Experience.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
       }
-    }
-
-    const storeUpdated = store.updateExperience(id, updates);
-    if (!updatedExp && storeUpdated) {
-      updatedExp = storeUpdated;
+    } else {
+      updatedExp = store.updateExperience(id, updates);
     }
 
     if (!updatedExp) {
@@ -109,20 +94,13 @@ const deleteExperience = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await Experience.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Experience Delete] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        deleted = Boolean(await Experience.findByIdAndDelete(id));
       }
+    } else {
+      deleted = store.deleteExperience(id);
     }
-
-    const storeDeleted = store.deleteExperience(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Experience record not found.' });

@@ -30,17 +30,12 @@ const sendMessage = async (req, res) => {
       createdAt: new Date().toISOString()
     };
 
-    let saved = null;
+    let saved;
     if (getMongoStatus()) {
-      try {
-        saved = await ContactMessage.create(messageData);
-      } catch (err) {
-        console.warn('[Contact] MongoDB creation error:', err.message);
-      }
+      saved = await ContactMessage.create(messageData);
+    } else {
+      saved = store.createMessage(messageData);
     }
-
-    const storeSaved = store.createMessage(saved ? { ...messageData, _id: saved._id.toString() } : messageData);
-    if (!saved) saved = storeSaved;
 
     res.status(201).json({
       success: true,
@@ -62,9 +57,7 @@ const getMessages = async (req, res) => {
       if (starred === 'true') query.isStarred = true;
 
       const messages = await ContactMessage.find(query).sort({ createdAt: -1 });
-      if (messages && messages.length > 0) {
-        return res.json({ success: true, count: messages.length, messages });
-      }
+      return res.json({ success: true, count: messages.length, messages });
     }
 
     let messages = store.getMessages();
@@ -84,21 +77,13 @@ const getMessages = async (req, res) => {
 const updateMessage = async (req, res) => {
   try {
     const { id } = req.params;
-    let updatedMsg = null;
-
+    let updatedMsg;
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedMsg = await ContactMessage.findByIdAndUpdate(id, req.body, { new: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Message Update] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        updatedMsg = await ContactMessage.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
       }
-    }
-
-    const storeUpdated = store.updateMessageStatus(id, req.body);
-    if (!updatedMsg && storeUpdated) {
-      updatedMsg = storeUpdated;
+    } else {
+      updatedMsg = store.updateMessageStatus(id, req.body);
     }
 
     if (!updatedMsg) {
@@ -115,20 +100,13 @@ const deleteMessage = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await ContactMessage.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Message Delete] Atlas error:', mongoErr.message);
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        deleted = Boolean(await ContactMessage.findByIdAndDelete(id));
       }
+    } else {
+      deleted = store.deleteMessage(id);
     }
-
-    const storeDeleted = store.deleteMessage(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Message not found.' });

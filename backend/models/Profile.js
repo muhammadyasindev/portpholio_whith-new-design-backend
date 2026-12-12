@@ -18,6 +18,7 @@ const profileSchema = new mongoose.Schema({
   completedProjects: { type: Number, default: 45 },
   technologiesCount: { type: Number, default: 28 },
   clientSatisfaction: { type: Number, default: 99 },
+  about: { type: mongoose.Schema.Types.Mixed, default: undefined },
   updatedAt: { type: Date, default: Date.now }
 });
 

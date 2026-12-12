@@ -7,9 +7,7 @@ const getServices = async (req, res) => {
   try {
     if (getMongoStatus()) {
       const services = await Service.find().sort({ order: 1 });
-      if (services && services.length > 0) {
-        return res.json({ success: true, count: services.length, services });
-      }
+      return res.json({ success: true, count: services.length, services });
     }
     const services = store.getServices();
     res.json({ success: true, count: services.length, services });
@@ -36,18 +34,12 @@ const createService = async (req, res) => {
       deliverables: Array.isArray(deliverables) ? deliverables : []
     };
 
-    let result = null;
+    let result;
     if (getMongoStatus()) {
-      try {
-        result = await Service.create(servicePayload);
-      } catch (err) {
-        console.warn('[Service] MongoDB creation error:', err.message);
-        if (process.env.NODE_ENV === 'production') throw err;
-      }
+      result = await Service.create(servicePayload);
+    } else {
+      result = store.createService(servicePayload);
     }
-
-    const createdStore = store.createService(result ? { ...servicePayload, _id: result._id.toString() } : servicePayload);
-    if (!result) result = createdStore;
 
     res.status(201).json({ success: true, message: 'Service created successfully.', service: result });
   } catch (error) {
@@ -58,27 +50,13 @@ const createService = async (req, res) => {
 const updateService = async (req, res) => {
   try {
     const { id } = req.params;
-    let updatedService = null;
-
-    const mongoConnected = getMongoStatus();
-    if (mongoConnected) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedService = await Service.findByIdAndUpdate(id, req.body, { new: true, runValidators: true });
-        } else {
-          updatedService = await Service.findOneAndUpdate({ slug: id }, req.body, { new: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Service Update] Atlas error:', mongoErr.message);
-        if (process.env.NODE_ENV === 'production') throw mongoErr;
-      }
-    }
-
-    const storeUpdated = !mongoConnected || updatedService || process.env.NODE_ENV !== 'production'
-      ? store.updateService(id, req.body)
-      : null;
-    if (!updatedService && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
-      updatedService = storeUpdated;
+    let updatedService;
+    if (getMongoStatus()) {
+      updatedService = mongoose.Types.ObjectId.isValid(id)
+        ? await Service.findByIdAndUpdate(id, req.body, { new: true, runValidators: true })
+        : await Service.findOneAndUpdate({ slug: id }, req.body, { new: true, runValidators: true });
+    } else {
+      updatedService = store.updateService(id, req.body);
     }
 
     if (!updatedService) {
@@ -95,23 +73,14 @@ const deleteService = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await Service.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        } else {
-          const doc = await Service.findOneAndDelete({ slug: id });
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Service Delete] Atlas error:', mongoErr.message);
-      }
+      const doc = mongoose.Types.ObjectId.isValid(id)
+        ? await Service.findByIdAndDelete(id)
+        : await Service.findOneAndDelete({ slug: id });
+      deleted = Boolean(doc);
+    } else {
+      deleted = store.deleteService(id);
     }
-
-    const storeDeleted = store.deleteService(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Service not found.' });

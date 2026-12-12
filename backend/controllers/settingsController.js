@@ -9,6 +9,7 @@ const getSettings = async (req, res) => {
       if (settings) {
         return res.json({ success: true, settings });
       }
+      return res.json({ success: true, settings: {} });
     }
     const settings = store.getSettings();
     res.json({ success: true, settings });
@@ -29,7 +30,7 @@ const updateSettings = async (req, res) => {
       });
     }
 
-    const storedSettings = store.updateSettings(updates);
+    const storedSettings = getMongoStatus() ? null : store.updateSettings(updates);
     res.json({
       success: true,
       message: 'Settings updated successfully.',

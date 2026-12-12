@@ -28,13 +28,13 @@ const getFullPortfolio = async (req, res) => {
             success: true,
             data: {
               profile,
-              about: store.getAbout(),
-              skills: skills.length > 0 ? skills : store.getSkills(),
-              services: services.length > 0 ? services : store.getServices(),
-              projects: projects.length > 0 ? projects : store.getProjects(),
-              experiences: experiences.length > 0 ? experiences : store.getExperiences(),
-              testimonials: testimonials.length > 0 ? testimonials : store.getTestimonials(),
-              settings: settings || store.getSettings()
+              about: profile.about || {},
+              skills,
+              services,
+              projects,
+              experiences,
+              testimonials,
+              settings: settings || {}
             }
           });
         }

@@ -17,9 +17,7 @@ const getProjects = async (req, res) => {
       }
 
       const projects = await Project.find(query).sort({ order: 1, createdAt: -1 });
-      if (projects && projects.length > 0) {
-        return res.json({ success: true, count: projects.length, projects });
-      }
+      return res.json({ success: true, count: projects.length, projects });
     }
 
     let projects = store.getProjects();
@@ -51,6 +49,7 @@ const getProject = async (req, res) => {
       if (project) {
         return res.json({ success: true, project });
       }
+      return res.status(404).json({ success: false, message: 'Project not found.' });
     }
 
     const project = store.getProjectById(param);
@@ -112,21 +111,15 @@ const createProject = async (req, res) => {
       githubUrl: githubUrl || '',
       isFeatured: !!isFeatured,
       year: year || '2026',
-      client: client || 'Commercial'
+      client: client || ''
     };
 
-    let result = null;
+    let result;
     if (getMongoStatus()) {
-      try {
-        result = await Project.create(projectData);
-      } catch (err) {
-        console.warn('[Project] MongoDB creation error:', err.message);
-        if (process.env.NODE_ENV === 'production') throw err;
-      }
+      result = await Project.create(projectData);
+    } else {
+      result = store.createProject(projectData);
     }
-
-    const createdStore = store.createProject(result ? { ...projectData, _id: result._id.toString() } : projectData);
-    if (!result) result = createdStore;
 
     res.status(201).json({ success: true, message: 'Project created successfully.', project: result });
   } catch (error) {
@@ -145,27 +138,15 @@ const updateProject = async (req, res) => {
       updates.screenshots = updates.screenshots.split(',').map(s => s.trim()).filter(Boolean);
     }
 
-    let updatedProject = null;
-
-    const mongoConnected = getMongoStatus();
-    if (mongoConnected) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          updatedProject = await Project.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
-        } else {
-          updatedProject = await Project.findOneAndUpdate({ slug: id }, updates, { new: true });
-        }
-      } catch (mongoErr) {
-        console.warn('[Project Update] Atlas error:', mongoErr.message);
-        if (process.env.NODE_ENV === 'production') throw mongoErr;
+    let updatedProject;
+    if (getMongoStatus()) {
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        updatedProject = await Project.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
+      } else {
+        updatedProject = await Project.findOneAndUpdate({ slug: id }, updates, { new: true, runValidators: true });
       }
-    }
-
-    const storeUpdated = !mongoConnected || updatedProject || process.env.NODE_ENV !== 'production'
-      ? store.updateProject(id, updates)
-      : null;
-    if (!updatedProject && storeUpdated && (!mongoConnected || process.env.NODE_ENV !== 'production')) {
-      updatedProject = storeUpdated;
+    } else {
+      updatedProject = store.updateProject(id, updates);
     }
 
     if (!updatedProject) {
@@ -182,23 +163,14 @@ const deleteProject = async (req, res) => {
   try {
     const { id } = req.params;
     let deleted = false;
-
     if (getMongoStatus()) {
-      try {
-        if (mongoose.Types.ObjectId.isValid(id)) {
-          const doc = await Project.findByIdAndDelete(id);
-          if (doc) deleted = true;
-        } else {
-          const doc = await Project.findOneAndDelete({ slug: id });
-          if (doc) deleted = true;
-        }
-      } catch (mongoErr) {
-        console.warn('[Project Delete] Atlas error:', mongoErr.message);
-      }
+      const doc = mongoose.Types.ObjectId.isValid(id)
+        ? await Project.findByIdAndDelete(id)
+        : await Project.findOneAndDelete({ slug: id });
+      deleted = Boolean(doc);
+    } else {
+      deleted = store.deleteProject(id);
     }
-
-    const storeDeleted = store.deleteProject(id);
-    if (storeDeleted) deleted = true;
 
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Project not found.' });
