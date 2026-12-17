@@ -56,15 +56,17 @@ const seedDatabaseIfEmpty = async () => {
 
     if (existingUser) {
       if (!existingUser.username) {
-        if (!configuredUsername || !/^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
-          throw new Error('ADMIN_USERNAME is required to migrate the existing administrator account.');
+        if (configuredUsername && /^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
+          const usernameInUse = await User.exists({ username: configuredUsername, _id: { $ne: existingUser._id } });
+          if (usernameInUse) {
+            throw new Error('ADMIN_USERNAME is already assigned to another account.');
+          }
+          existingUser.username = configuredUsername;
+          await existingUser.save({ validateModifiedOnly: true });
+          console.log('[Seed] Existing administrator username migrated.');
+        } else {
+          console.warn('[Seed] Existing administrator account has no username; retaining it and allowing legacy email login.');
         }
-        const usernameInUse = await User.exists({ username: configuredUsername, _id: { $ne: existingUser._id } });
-        if (usernameInUse) {
-          throw new Error('ADMIN_USERNAME is already assigned to another account.');
-        }
-        existingUser.username = configuredUsername;
-        await existingUser.save({ validateModifiedOnly: true });
       }
       console.log('[Seed] Existing administrator account retained.');
     } else {

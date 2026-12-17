@@ -26,9 +26,10 @@ const publicUser = (user) => ({
 });
 
 const login = async (req, res) => {
-  const { username, password } = req.body || {};
-  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-    return res.status(400).json({ success: false, message: 'Username and password are required.' });
+  const { username, email, password } = req.body || {};
+  const identity = typeof username === 'string' ? username : email;
+  if (typeof identity !== 'string' || typeof password !== 'string' || !identity.trim() || !password) {
+    return res.status(400).json({ success: false, message: 'Username or email and password are required.' });
   }
   if (!getMongoStatus()) {
     return res.status(503).json({ success: false, message: 'Administrator authentication is temporarily unavailable.' });
@@ -38,7 +39,11 @@ const login = async (req, res) => {
   }
 
   try {
-    const user = await User.findOne({ username: username.trim().toLowerCase(), role: 'admin' });
+    const cleanIdentity = identity.trim().toLowerCase();
+    const user = await User.findOne({
+      $or: [{ username: cleanIdentity }, { email: cleanIdentity }],
+      role: 'admin'
+    });
     const validPassword = user ? await user.matchPassword(password) : false;
     if (!user || !validPassword) {
       return res.status(401).json({ success: false, message: 'Invalid username or password.' });
