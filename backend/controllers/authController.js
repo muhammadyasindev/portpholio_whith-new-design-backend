@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { getMongoStatus } = require('../config/db');
 const { resolveSessionConfig } = require('../config/authSession');
+const { isValidPassword, PASSWORD_REQUIREMENT } = require('../config/passwordPolicy');
 
 const authCookieName = 'portfolio_admin_session';
 const { jwtExpiry, sessionDurationMs } = resolveSessionConfig(process.env.JWT_EXPIRE || '8h');
@@ -88,10 +89,10 @@ const updateCredentials = async (req, res) => {
       message: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.'
     });
   }
-  if (newPassword.length < 12 || !/[a-z]/.test(newPassword) || !/[A-Z]/.test(newPassword) || !/[^A-Za-z0-9]/.test(newPassword)) {
+  if (!isValidPassword(newPassword)) {
     return res.status(400).json({
       success: false,
-      message: 'Password must be at least 12 characters and include uppercase, lowercase, and a symbol.'
+      message: PASSWORD_REQUIREMENT
     });
   }
   if (newPassword !== confirmPassword) {

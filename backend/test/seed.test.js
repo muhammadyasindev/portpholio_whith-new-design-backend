@@ -16,6 +16,7 @@ const existingAdmin = {
   name: 'Legacy Admin',
   role: 'admin',
   username: undefined,
+  password: 'Legacy-Passphrase!1',
   saveCalls: 0,
   async save() {
     this.saveCalls += 1;
@@ -59,4 +60,16 @@ test('seed retains a legacy administrator when ADMIN_USERNAME is absent', async 
   assert.equal(result, true);
   assert.equal(existingAdmin.saveCalls, 0);
   assert.equal(existingAdmin.username, undefined);
+});
+
+test('seed synchronizes configured email and password for an existing administrator', async () => {
+  process.env.ADMIN_EMAIL = 'yaseenbalich71@gmail.com';
+  process.env.ADMIN_PASSWORD = 'Yasin@123';
+
+  const result = await seedDatabaseIfEmpty();
+
+  assert.equal(result, true);
+  assert.equal(existingAdmin.email, process.env.ADMIN_EMAIL);
+  assert.equal(existingAdmin.password, process.env.ADMIN_PASSWORD);
+  assert.equal(existingAdmin.saveCalls, 1);
 });

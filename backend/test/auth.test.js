@@ -175,7 +175,7 @@ test('expired JWT cookies are rejected', async () => {
 
 test('valid 8-hour JWT cookies remain accepted', async () => {
   const validToken = jwt.sign(
-    { sub: adminId, authVersion: 0 },
+    { sub: adminId, authVersion: admin.authVersion },
     process.env.JWT_SECRET,
     { expiresIn: '8h' }
   );

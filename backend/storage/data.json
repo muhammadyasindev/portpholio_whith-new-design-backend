@@ -1,12 +1,4 @@
 {
-  "user": {
-    "_id": "usr_admin_default_01",
-    "name": "Muhammad Yasin",
-    "email": "yasinsasoli186@gmail.com",
-    "password": "$2a$10$fDfPemXcM8TsVXzcPSFCguqAG4ZLnf4Xs7zx5kY6lzxRD13Gx1Vj6",
-    "role": "admin",
-    "updatedAt": "2026-11-20T12:23:54.354Z"
-  },
   "profile": {
     "_id": "prof_01",
     "name": "Muhammad Yasin",

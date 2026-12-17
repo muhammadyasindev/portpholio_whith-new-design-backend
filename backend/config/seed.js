@@ -8,6 +8,7 @@ const Experience = require('../models/Experience');
 const Testimonial = require('../models/Testimonial');
 const Settings = require('../models/Settings');
 const store = require('../storage/dataStore');
+const { isValidPassword, PASSWORD_REQUIREMENT } = require('./passwordPolicy');
 
 const defaultAbout = {
   title: 'About Me',
@@ -51,10 +52,13 @@ const initialAbout = () => {
 const seedDatabaseIfEmpty = async () => {
   try {
     const configuredUsername = process.env.ADMIN_USERNAME?.trim().toLowerCase();
+    const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
     const configuredPassword = process.env.ADMIN_PASSWORD;
     let existingUser = await User.findOne({ role: 'admin' });
 
     if (existingUser) {
+      let credentialsChanged = false;
+
       if (!existingUser.username) {
         if (configuredUsername && /^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
           const usernameInUse = await User.exists({ username: configuredUsername, _id: { $ne: existingUser._id } });
@@ -62,29 +66,59 @@ const seedDatabaseIfEmpty = async () => {
             throw new Error('ADMIN_USERNAME is already assigned to another account.');
           }
           existingUser.username = configuredUsername;
-          await existingUser.save({ validateModifiedOnly: true });
+          credentialsChanged = true;
           console.log('[Seed] Existing administrator username migrated.');
         } else {
           console.warn('[Seed] Existing administrator account has no username; retaining it and allowing legacy email login.');
         }
       }
+
+      if (configuredEmail) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredEmail)) {
+          throw new Error('ADMIN_EMAIL must be a valid email address.');
+        }
+        const emailInUse = await User.exists({ email: configuredEmail, _id: { $ne: existingUser._id } });
+        if (emailInUse) {
+          throw new Error('ADMIN_EMAIL is already assigned to another account.');
+        }
+        if (existingUser.email !== configuredEmail) {
+          existingUser.email = configuredEmail;
+          credentialsChanged = true;
+          console.log('[Seed] Existing administrator email synchronized.');
+        }
+      }
+
+      if (configuredPassword) {
+        if (!isValidPassword(configuredPassword)) {
+          throw new Error(PASSWORD_REQUIREMENT);
+        }
+        existingUser.password = configuredPassword;
+        credentialsChanged = true;
+      }
+
+      if (credentialsChanged) {
+        await existingUser.save({ validateModifiedOnly: true });
+      }
       console.log('[Seed] Existing administrator account retained.');
     } else {
-      if (!configuredUsername || !/^[a-z0-9._-]{3,32}$/.test(configuredUsername)) {
-        throw new Error('A valid ADMIN_USERNAME is required to create the initial administrator.');
-      }
+      const validConfiguredUsername =
+        configuredUsername && /^[a-z0-9._-]{3,32}$/.test(configuredUsername);
+      const validConfiguredEmail =
+        configuredEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredEmail);
+
       if (
-        !configuredPassword ||
-        configuredPassword.length < 12 ||
-        !/[a-z]/.test(configuredPassword) ||
-        !/[A-Z]/.test(configuredPassword) ||
-        !/[^A-Za-z0-9]/.test(configuredPassword)
+        !validConfiguredUsername &&
+        !validConfiguredEmail
       ) {
-        throw new Error('ADMIN_PASSWORD must be at least 12 characters with uppercase, lowercase, and a symbol.');
+        throw new Error('A valid ADMIN_USERNAME or ADMIN_EMAIL is required to create the initial administrator.');
+      }
+      if (!isValidPassword(configuredPassword)) {
+        throw new Error(`ADMIN_PASSWORD: ${PASSWORD_REQUIREMENT}`);
       }
       existingUser = await User.create({
-        name: configuredUsername,
-        username: configuredUsername,
+        name: validConfiguredUsername ? configuredUsername : configuredEmail,
+        username: validConfiguredUsername ? configuredUsername : undefined,
+        email: validConfiguredEmail ? configuredEmail : undefined,
         password: configuredPassword,
         role: 'admin'
       });
