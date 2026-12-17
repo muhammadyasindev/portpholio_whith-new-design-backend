@@ -12,6 +12,10 @@ test('production CORS allows only the exact Vercel origin and configured HTTPS o
   });
 
   assert.equal(isOriginAllowed(
+    'https://portpholio-whith-new-design-front-e.vercel.app',
+    allowedOrigins
+  ), true);
+  assert.equal(isOriginAllowed(
     'https://portpholio-whith-new-design-front-e-seven.vercel.app',
     allowedOrigins
   ), true);
@@ -60,7 +64,7 @@ test('credentialed CORS returns the exact Vercel origin for preflight', async ()
       {
         method: 'OPTIONS',
         headers: {
-          Origin: 'https://portpholio-whith-new-design-front-e-seven.vercel.app',
+          Origin: 'https://portpholio-whith-new-design-front-e.vercel.app',
           'Access-Control-Request-Method': 'GET',
           'Access-Control-Request-Headers': 'authorization,content-type'
         }
@@ -69,7 +73,7 @@ test('credentialed CORS returns the exact Vercel origin for preflight', async ()
     assert.equal(response.status, 204);
     assert.equal(
       response.headers.get('access-control-allow-origin'),
-      'https://portpholio-whith-new-design-front-e-seven.vercel.app'
+      'https://portpholio-whith-new-design-front-e.vercel.app'
     );
     assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
   } finally {

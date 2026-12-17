@@ -1,4 +1,5 @@
 const productionOrigins = [
+  'https://portpholio-whith-new-design-front-e.vercel.app',
   'https://portpholio-whith-new-design-front-e-seven.vercel.app'
 ];
 
