@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const fs = require('fs');
 
 const { connectDB, getMongoStatus } = require('./config/db');
+const { getAllowedOrigins, isOriginAllowed } = require('./config/cors');
 const errorHandler = require('./middleware/errorHandler');
 
 const authRoutes = require('./routes/authRoutes');
@@ -23,20 +24,7 @@ const portfolioRoutes = require('./routes/portfolioRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5050;
-const allowedOrigins = (process.env.CLIENT_URL || '')
-  .split(',')
-  .map((origin) => origin.trim().replace(/\/+$/, ''))
-  .filter(Boolean);
-
-if (process.env.NODE_ENV === 'production' && allowedOrigins.length === 0) {
-  throw new Error('CLIENT_URL must contain the deployed frontend origin in production.');
-}
-if (process.env.NODE_ENV !== 'production') {
-  allowedOrigins.push('http://localhost:5173', 'http://127.0.0.1:5173');
-}
-if (process.env.NODE_ENV === 'production' && allowedOrigins.some((origin) => !origin.startsWith('https://'))) {
-  throw new Error('Production CLIENT_URL entries must use HTTPS.');
-}
+const allowedOrigins = getAllowedOrigins();
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be configured with at least 32 characters.');
 }
@@ -58,7 +46,7 @@ app.use(
 
 app.use(
   cors({
-    origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)),
+    origin: (origin, callback) => callback(null, isOriginAllowed(origin, allowedOrigins)),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
@@ -69,7 +57,7 @@ app.use((req, res, next) => {
   if (
     origin &&
     !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-    !allowedOrigins.includes(origin)
+    !isOriginAllowed(origin, allowedOrigins)
   ) {
     return res.status(403).json({ success: false, message: 'Request origin is not allowed.' });
   }
