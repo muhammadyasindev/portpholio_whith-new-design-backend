@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 
 process.env.NODE_ENV = 'production';
 process.env.JWT_SECRET = 'test-only-jwt-secret-with-more-than-32-characters';
+process.env.JWT_EXPIRE = '8h';
 
 const adminId = '507f1f77bcf86cd799439011';
 let storedPassword = 'Initial-Passphrase!1';
@@ -108,6 +109,11 @@ test('admin APIs reject anonymous requests and sessions are invalidated after cr
   const sessionCookie = login.headers.get('set-cookie').split(';')[0];
   assert.match(login.headers.get('set-cookie'), /HttpOnly/i);
   assert.match(login.headers.get('set-cookie'), /SameSite=None/i);
+  assert.match(login.headers.get('set-cookie'), /Max-Age=28800/i);
+
+  const sessionToken = sessionCookie.slice('portfolio_admin_session='.length);
+  const decodedSession = jwt.verify(sessionToken, process.env.JWT_SECRET);
+  assert.equal(decodedSession.exp - decodedSession.iat, 8 * 60 * 60);
 
   const me = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: sessionCookie } });
   assert.equal(me.status, 200);
@@ -165,4 +171,16 @@ test('expired JWT cookies are rejected', async () => {
     headers: { Cookie: `portfolio_admin_session=${expiredToken}` }
   });
   assert.equal(response.status, 401);
+});
+
+test('valid 8-hour JWT cookies remain accepted', async () => {
+  const validToken = jwt.sign(
+    { sub: adminId, authVersion: 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '8h' }
+  );
+  const response = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { Cookie: `portfolio_admin_session=${validToken}` }
+  });
+  assert.equal(response.status, 200);
 });
